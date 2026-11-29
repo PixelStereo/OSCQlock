@@ -42,13 +42,13 @@ const pxs::devices::Address *Destinations::scaledAddress(quint64 id, const QStri
 quint64 Destinations::addOsc(const QString &name, const QString &host, quint16 port)
 {
     // An OSC device is sent on an OSC output: the output is the host and the port, the device is patched on it
-    auto output = *pxs::core::device::defaultEndpoint(Kind::Osc, pxs::core::device::Direction::Out);
+    auto output = *pxs::core::device::defaultEndpoint(Kind::Osc);
     output.host = host.toStdString();
     output.port = port;
     pxs::devices::Device device;
     device.kind = Kind::Osc;
     device.name = name.toStdString();
-    device.patches = {pxs::core::device::Patch{m_devices.addEndpoint(output), 1, 1}};
+    device.patches = {pxs::core::device::Patch{m_devices.addEndpoint(output), pxs::core::device::Direction::Out, 1, 1, 1}};
     return m_devices.add(device);
 }
 

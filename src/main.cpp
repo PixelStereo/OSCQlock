@@ -304,7 +304,7 @@ int selfTest()
     pxs::devices::Address dimmer;
     dimmer.path = "/dimmer";
     fixture.addresses.push_back(dimmer);
-    fixture.patches = {pxs::core::device::Patch{pxs::devices::Devices::dmxEndpointOf(testOutput.id), 1, 1}};
+    fixture.patches = {pxs::core::device::Patch{pxs::devices::Devices::dmxEndpointOf(testOutput.id), pxs::core::device::Direction::Out, 1, 1, 1}};
     const auto fixtureId = destinations.manager().add(fixture);
     const bool direct = fixtureId
         && destinations.send(fixtureId, "/dimmer", 1)
