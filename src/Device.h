@@ -176,6 +176,8 @@ private:
     void timelinesChanged();
     void updateDeviceReferences();
     double filtered(const Timeline &t, size_t index, double raw, double dt);
+    // A value through the filters of one target (the track's own, or one of its other targets), its state kept under `key`
+    double filterValue(const Timeline &t, const QString &key, const QJsonArray &definition, double raw, double dt);
     void tick();
     void sequenceChanged(); // the nodes of /sequence told, the settings
     QJsonArray timelinesJson(bool includeTransport = true) const;
