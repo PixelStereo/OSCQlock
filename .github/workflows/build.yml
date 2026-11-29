@@ -48,6 +48,7 @@ jobs:
           "$bin" --check
 
   package-macos:
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     name: macOS ${{ matrix.arch }}
     strategy:
       fail-fast: false
@@ -89,11 +90,13 @@ jobs:
           PATH=/usr/bin:/bin "$RUNNER_TEMP/smoke/$app_name.app/Contents/MacOS/$app_name" --check
       - uses: actions/upload-artifact@v4
         with:
+          compression-level: 0
           name: OSCQlock-macos-${{ matrix.arch }}
           path: dist/OSCQlock-macos-*.zip
           if-no-files-found: error
 
   package-windows:
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     name: Windows x64
     runs-on: windows-latest
     steps:
@@ -155,11 +158,13 @@ jobs:
           if ($process.ExitCode) { throw "The installed application failed its check: $($process.ExitCode)" }
       - uses: actions/upload-artifact@v4
         with:
+          compression-level: 0
           name: OSCQlock-windows-x64
           path: dist/OSCQlock-windows-x64-*-Setup.exe
           if-no-files-found: error
 
   package-linux:
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     name: Linux x64
     runs-on: ubuntu-22.04
     steps:
@@ -194,6 +199,7 @@ jobs:
           env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" "$RUNNER_TEMP/smoke/OSCQlock-$tag/usr/bin/oscqlock" --check
       - uses: actions/upload-artifact@v4
         with:
+          compression-level: 0
           name: OSCQlock-linux-x64
           path: |
             dist/OSCQlock-linux-x64-*.AppImage
@@ -203,6 +209,7 @@ jobs:
   # The Raspberry Pi 4 and 5 (64-bit Raspberry Pi OS = Debian bookworm, glibc 2.36, Qt 6.4): built in a bookworm container on an arm64 runner,
   # with Debian's own Qt, so that what runs here runs there
   package-rpi:
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     name: Raspberry Pi (Linux arm64)
     runs-on: ubuntu-22.04-arm
     container: debian:bookworm
@@ -236,6 +243,7 @@ jobs:
           env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" "$RUNNER_TEMP/smoke/OSCQlock-$tag/usr/bin/oscqlock" --check
       - uses: actions/upload-artifact@v4
         with:
+          compression-level: 0
           name: OSCQlock-linux-arm64
           path: |
             dist/OSCQlock-linux-arm64-*.AppImage
