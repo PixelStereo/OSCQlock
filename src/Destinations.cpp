@@ -41,11 +41,14 @@ const pxs::devices::Address *Destinations::scaledAddress(quint64 id, const QStri
 
 quint64 Destinations::addOsc(const QString &name, const QString &host, quint16 port)
 {
+    // An OSC device is sent on an OSC output: the output is the host and the port, the device is patched on it
+    auto output = *pxs::core::device::defaultEndpoint(Kind::Osc, pxs::core::device::Direction::Out);
+    output.host = host.toStdString();
+    output.port = port;
     pxs::devices::Device device;
     device.kind = Kind::Osc;
     device.name = name.toStdString();
-    device.host = host.toStdString();
-    device.port = port;
+    device.patches = {pxs::core::device::Patch{m_devices.addEndpoint(output), 1, 1}};
     return m_devices.add(device);
 }
 
@@ -89,6 +92,7 @@ std::map<quint64, quint64> Destinations::readShow(const QJsonArray &devices)
     }
     m_outputs.clear();
     for (const auto &value : outputs) m_outputs.push_back(pxs::dmx::Output::fromJson(value.toObject()));
+    m_devices.setDmxOutputs(m_outputs);
     m_devices.fromJson(registry);
     submit();
     emit changed();
@@ -103,6 +107,7 @@ QList<pxs::dmx::Output> Destinations::outputs() const
 void Destinations::setOutputs(const QList<pxs::dmx::Output> &outputs)
 {
     m_outputs.assign(outputs.begin(), outputs.end());
+    m_devices.setDmxOutputs(m_outputs);
     submit();
     emit changed();
 }
@@ -110,5 +115,5 @@ void Destinations::setOutputs(const QList<pxs::dmx::Output> &outputs)
 void Destinations::submit()
 {
     m_sender.follow(m_outputs);
-    m_sender.submit(pxs::dmx::route(m_devices.dmxUniverses(), m_outputs));
+    m_sender.submit(pxs::dmx::toWire(m_devices.dmxUniverses(), m_outputs));
 }
