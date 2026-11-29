@@ -5,7 +5,7 @@
 // Run it, then explore it:  curl http://127.0.0.1:5678/   (or find "OSCQlock" on the network from any OSCQuery client).
 #include "Destinations.h"
 #include "Device.h"
-#include "DevicesWindow.h"
+#include <pxs/DeviceManagerWindow.h>
 #include <pxs/DevicesPanel.h>
 #include <pxs/Discovery.h>
 #include <pxs/OutputsPanel.h>
@@ -463,7 +463,7 @@ int main(int argc, char **argv)
 
     QWidget window;
     QPlainTextEdit *log = new QPlainTextEdit;
-    DevicesWindow *devicesWindow = nullptr;
+    pxs::devices::DeviceManagerWindow *devicesWindow = nullptr;
     if (!cli.isSet(headless)) {
         window.setWindowTitle("OSCQlock");
         window.setMinimumSize(760, 520);
@@ -586,7 +586,7 @@ int main(int argc, char **argv)
         outputScroll->setWidgetResizable(true);
         outputScroll->setWidget(outputs);
         patch->addTab(outputScroll, QStringLiteral("DMX Outputs"));
-        devicesWindow = new DevicesWindow(&window, patch);
+        devicesWindow = new pxs::devices::DeviceManagerWindow(&window, patch);
         const auto countDevices = [devicesWindow, &destinations] {
             devicesWindow->setWindowTitle(QStringLiteral("Device Manager (%1)").arg(destinations.all().size()));
         };
