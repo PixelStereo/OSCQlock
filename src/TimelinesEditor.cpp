@@ -111,16 +111,18 @@ private:
         QString route, wire;
         const int maximum = pxs::core::device::nativeMaximum(device->kind, *address);
         if (device->kind == Kind::Dmx) {
-            const auto [channel, width] = pxs::core::device::dmxChannels(*device, *address);
+            const auto patch = device->patches.empty() ? pxs::core::device::Patch{} : device->patches.front();
+            const auto [channel, width] = pxs::core::device::dmxChannels(*device, patch, *address);
             const auto level = destinations->manager().dmxLevel(target.layer, target.param);
-            route = !channel ? QStringLiteral("Invalid DMX patch")
-                : width == 2 ? QStringLiteral("DMX U%1 ch %2–%3").arg(device->universe).arg(channel).arg(channel + 1)
-                             : QStringLiteral("DMX U%1 ch %2").arg(device->universe).arg(channel);
+            route = device->patches.empty() ? QStringLiteral("Not patched")
+                : !channel ? QStringLiteral("Invalid DMX patch")
+                : width == 2 ? QStringLiteral("DMX U%1 ch %2–%3").arg(patch.universe).arg(channel).arg(channel + 1)
+                             : QStringLiteral("DMX U%1 ch %2").arg(patch.universe).arg(channel);
             wire = level ? QString::number(*level) : QStringLiteral("—");
         } else {
             using pxs::core::midi::Kind;
             const auto message = destinations->manager().midiOutput(target.layer, target.param);
-            const auto channel = QStringLiteral("MIDI ch %1 · ").arg(device->midiChannel);
+            const auto channel = QStringLiteral("MIDI ch %1 · ").arg(address->midiChannel);
             switch (address->message) {
             case Kind::ControlChange: route = channel + QStringLiteral("CC %1").arg(address->number); break;
             case Kind::Note: route = channel + QStringLiteral("Note %1").arg(address->number); break;

@@ -289,12 +289,21 @@ int selfTest()
         && device.tree().find(address)->get().front().number() == 0.75;
     if (!timed) std::fprintf(stderr, "OSCQlock: preset capture or step override failed\n");
 
+    // An output of its own (Art-Net to this machine, on a port nothing listens to), and a fixture patched on it in universe 1
+    pxs::dmx::Output testOutput = pxs::dmx::Output::defaults(pxs::dmx::Protocol::ArtNet);
+    testOutput.id = 1;
+    testOutput.name = QStringLiteral("Output test");
+    testOutput.delivery = pxs::dmx::Delivery::Unicast;
+    testOutput.destinations = {QStringLiteral("127.0.0.1")};
+    testOutput.port = 46470;
+    destinations.setOutputs({testOutput});
     pxs::devices::Device fixture;
     fixture.kind = pxs::devices::Kind::Dmx;
     fixture.name = "Output test";
     pxs::devices::Address dimmer;
     dimmer.path = "/dimmer";
     fixture.addresses.push_back(dimmer);
+    fixture.patches = {pxs::core::device::Patch{pxs::devices::Devices::dmxEndpointOf(testOutput.id), 1, 1}};
     const auto fixtureId = destinations.manager().add(fixture);
     const bool direct = fixtureId
         && destinations.send(fixtureId, "/dimmer", 1)
@@ -567,7 +576,6 @@ int main(int argc, char **argv)
         QObject::connect(&destinations, &Destinations::changed, patch, countDevices);
         auto *outputs = new pxs::dmx::OutputsPanel;
         outputs->setDefaultSourceName(QStringLiteral("OSCQlock"));
-        outputs->setMappingShown(true);
         outputs->setOutputs(destinations.outputs());
         outputs->setStateSource([&destinations](quint64 id) { return destinations.outputState(id); });
         QObject::connect(outputs, &pxs::dmx::OutputsPanel::outputsChanged, &destinations,
