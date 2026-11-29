@@ -5,6 +5,7 @@
 // Run it, then explore it:  curl http://127.0.0.1:5678/   (or find "OSCQlock" on the network from any OSCQuery client).
 #include "Destinations.h"
 #include "Device.h"
+#include "DevicesWindow.h"
 #include <pxs/DevicesPanel.h>
 #include <pxs/Discovery.h>
 #include <pxs/OutputsPanel.h>
@@ -462,7 +463,7 @@ int main(int argc, char **argv)
 
     QWidget window;
     QPlainTextEdit *log = new QPlainTextEdit;
-    QWidget *devicesWindow = nullptr;
+    DevicesWindow *devicesWindow = nullptr;
     if (!cli.isSet(headless)) {
         window.setWindowTitle("OSCQlock");
         window.setMinimumSize(760, 520);
@@ -501,6 +502,10 @@ int main(int argc, char **argv)
         saveAction->setShortcut(QKeySequence::Save);
         saveAsAction->setShortcut(QKeySequence::SaveAs);
         auto *editMenu = menus->addMenu(QStringLiteral("&Edit"));
+        // The Device Manager floats in a window of its own: Ctrl+D (Cmd+D on macOS)
+        auto *windowMenu = menus->addMenu(QStringLiteral("&Window"));
+        auto *devicesAction = windowMenu->addAction(QStringLiteral("Device Manager"));
+        devicesAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_D));
         header->addSpacing(10);
         left->addLayout(header);
 
@@ -564,16 +569,10 @@ int main(int argc, char **argv)
             device.forgetPresetsListener(presetListener);
         });
 
-        auto *patch = new QTabWidget;
-        devicesWindow = patch;
+        // The Device Manager: the devices (the list and the page of the selected one) and the DMX outputs, in one window
         auto *patchPanel = new pxs::devices::DevicesPanel(&destinations.manager());
-        patchPanel->setCompactList();
-        const int devicesTab = patch->addTab(patchPanel, QString());
-        const auto countDevices = [patch, devicesTab, &destinations] {
-            patch->setTabText(devicesTab, QStringLiteral("Device Manager (%1)").arg(destinations.all().size()));
-        };
-        countDevices();
-        QObject::connect(&destinations, &Destinations::changed, patch, countDevices);
+        auto *patch = new QTabWidget;
+        patch->addTab(patchPanel, QStringLiteral("Devices"));
         auto *outputs = new pxs::dmx::OutputsPanel;
         outputs->setDefaultSourceName(QStringLiteral("OSCQlock"));
         outputs->setOutputs(destinations.outputs());
@@ -587,8 +586,14 @@ int main(int argc, char **argv)
         outputScroll->setWidgetResizable(true);
         outputScroll->setWidget(outputs);
         patch->addTab(outputScroll, QStringLiteral("DMX Outputs"));
+        devicesWindow = new DevicesWindow(&window, patch);
+        const auto countDevices = [devicesWindow, &destinations] {
+            devicesWindow->setWindowTitle(QStringLiteral("Device Manager (%1)").arg(destinations.all().size()));
+        };
+        countDevices();
+        QObject::connect(&destinations, &Destinations::changed, devicesWindow, countDevices);
+        QObject::connect(devicesAction, &QAction::triggered, devicesWindow, [devicesWindow] { devicesWindow->openWindow(); });
         auto *upper = new QSplitter(Qt::Horizontal);
-        upper->addWidget(devicesWindow);
         const auto titled = [](const QString &name, QWidget *content) {
             auto *pane = new QWidget;
             auto *layout = new QVBoxLayout(pane);
@@ -599,14 +604,13 @@ int main(int argc, char **argv)
         };
         upper->addWidget(titled(QStringLiteral("Sequence"), sequence));
         upper->addWidget(titled(QStringLiteral("Presets"), presetView));
-        upper->setSizes({260, 550, 215});
+        upper->setSizes({550, 215});
         auto *workspace = new QSplitter(Qt::Vertical);
         workspace->addWidget(upper);
         workspace->addWidget(titled(QStringLiteral("Timelines"), timelinesPage));
         workspace->setSizes({440, 340});
         auto *inspector = new QStackedWidget;
         inspector->addWidget(presetView->inspector());
-        inspector->addWidget(patchPanel->inspector());
         auto stepDetails = std::make_shared<QPointer<QWidget>>();
         const auto showDetails = [inspector, stepDetails](QWidget *details) {
             if (*stepDetails) {
@@ -621,8 +625,6 @@ int main(int argc, char **argv)
             device.tree().apply("/ui/tab", {Value("sequence")});
             showDetails(details);
         });
-        QObject::connect(patchPanel, &pxs::devices::DevicesPanel::deviceSelected, inspector,
-                         [inspector, patchPanel](quint64) { inspector->setCurrentWidget(patchPanel->inspector()); });
         timelinesPage->setInspectorSink([&device, showDetails](quint64 id) {
             device.tree().apply("/ui/tab", {Value("timelines")});
             const auto *timeline = device.timeline(id);
@@ -747,6 +749,7 @@ int main(int argc, char **argv)
             device.tree().apply("/ui/tab", {Value(cli.value(tabOption).toStdString())});
         window.show();
         const bool devicesShot = cli.value(tabOption) == QLatin1String("devices"); // --tab devices: the Devices window
+        if (devicesShot) devicesWindow->openWindow();
 
         if (cli.isSet(screenshot))
             QTimer::singleShot(1500, &window, [&window, devicesWindow, devicesShot, file = cli.value(screenshot)] {
