@@ -26,6 +26,8 @@ protected:
     void store(const Animation &before, const Animation &after, const QString &text, const QString &mergeKey) override;
     void control(AnimAction action, double time) override;
     QString trackLabel(const AnimTrack &track) const override;
+    // The devices a track can drive (its Add Target menu, and the names of its targets)
+    std::vector<std::pair<quint64, QString>> targetHolders() const override;
     pxs::timelineview::TrackRow *makeRow(int index) override;
 
 private:

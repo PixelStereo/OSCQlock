@@ -279,6 +279,15 @@ void TimelineEditor::control(AnimAction action, double time)
     m_device->control(m_id, action, time);
 }
 
+std::vector<std::pair<quint64, QString>> TimelineEditor::targetHolders() const
+{
+    std::vector<std::pair<quint64, QString>> holders;
+    const Destinations *destinations = m_device ? m_device->destinations() : nullptr;
+    if (!destinations) return holders;
+    for (const pxs::core::device::Device *d : destinations->manager().all()) holders.emplace_back(d->id, QString::fromStdString(d->name));
+    return holders;
+}
+
 QString TimelineEditor::trackLabel(const AnimTrack &track) const
 {
     return track.name;

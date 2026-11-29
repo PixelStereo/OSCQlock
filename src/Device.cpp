@@ -630,14 +630,19 @@ bool Device::animationFilterSignal(quint64 holder, quint64 timeline, const QStri
 double Device::filtered(const Timeline &t, size_t index, double raw, double dt)
 {
     const AnimTrack &track = t.anim.tracks[index];
-    if (track.dataFilters.isEmpty() || !std::isfinite(raw)) return raw;
-    FilterState &state = m_filters[QString::number(track.layer) + ":" + QString::number(t.anim.id) + ":" + track.param];
+    return filterValue(t, QString::number(track.layer) + ":" + QString::number(t.anim.id) + ":" + track.param, track.dataFilters, raw, dt);
+}
+
+double Device::filterValue(const Timeline &t, const QString &key, const QJsonArray &definition, double raw, double dt)
+{
+    if (definition.isEmpty() || !std::isfinite(raw)) return raw;
+    FilterState &state = m_filters[key];
     const double played = t.anim.played();
     if (played < state.played) state.processor.reset(); // it went back: the filters from scratch
     state.played = played;
-    if (state.definition != track.dataFilters) {
-        state.config.filters = Interaction::filtersFromJson(QJsonObject{{"filters", track.dataFilters}});
-        state.definition = track.dataFilters;
+    if (state.definition != definition) {
+        state.config.filters = Interaction::filtersFromJson(QJsonObject{{"filters", definition}});
+        state.definition = definition;
     }
     state.processor.input(state.config, raw);
     return state.processor.step(state.config, dt).value_or(raw);
@@ -996,7 +1001,15 @@ void Device::tick()
                 t.values[i] = v;
                 m_tree.changed(t.trackOutputs[i]);
             }
-            if (track.layer && m_destinations) m_destinations->send(track.layer, track.param, v);
+            // Every target of the track, each through its own filters: the first one, then the others that its Add Target gave it
+            const auto sendTo = [&](quint64 holder, const QString &path, const QJsonArray &filters) {
+                if (!holder || !m_destinations) return;
+                const double out = filters.isEmpty() ? v
+                    : filterValue(t, QString::number(t.anim.id) + ":" + track.targetFilterPath(holder, path), filters, v, dt);
+                if (std::isfinite(out)) m_destinations->send(holder, path, out);
+            };
+            sendTo(track.layer, track.param, track.targetFilters);
+            for (const auto &target : track.additionalTargets) sendTo(target.layer, target.param, target.filters);
         }
         m_tree.fire(b + "/signals/progress", {Value(t.anim.progress())});
         m_tree.fire(b + "/signals/seconds", {Value(t.anim.played())});
