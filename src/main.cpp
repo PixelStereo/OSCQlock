@@ -611,6 +611,8 @@ int main(int argc, char **argv)
         workspace->setSizes({440, 340});
         auto *inspector = new QStackedWidget;
         inspector->addWidget(presetView->inspector());
+        // A timeline: its panel (the selected track's shared filters and targets), taken from the timelines
+        inspector->addWidget(timelinesPage->filterPanel());
         auto stepDetails = std::make_shared<QPointer<QWidget>>();
         const auto showDetails = [inspector, stepDetails](QWidget *details) {
             if (*stepDetails) {
@@ -625,16 +627,10 @@ int main(int argc, char **argv)
             device.tree().apply("/ui/tab", {Value("sequence")});
             showDetails(details);
         });
-        timelinesPage->setInspectorSink([&device, showDetails](quint64 id) {
+        timelinesPage->setInspectorSink([&device, inspector, timelinesPage](quint64 id) {
             device.tree().apply("/ui/tab", {Value("timelines")});
-            const auto *timeline = device.timeline(id);
-            if (!timeline) return;
-            auto *details = new QWidget;
-            auto *form = new QFormLayout(details);
-            form->addRow(QStringLiteral("Timeline"), new QLabel(timeline->anim.name));
-            form->addRow(QStringLiteral("Duration"), new QLabel(QStringLiteral("%1 s").arg(timeline->anim.duration)));
-            form->addRow(QStringLiteral("Tracks"), new QLabel(QString::number(timeline->anim.tracks.size())));
-            showDetails(details);
+            if (!device.timeline(id)) return;
+            inspector->setCurrentWidget(timelinesPage->filterPanel());
         });
         QObject::connect(presetView, &pxs::presetview::PresetView::presetSelected, inspector,
                          [inspector, presetView, &device] {
