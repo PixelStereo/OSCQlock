@@ -7,6 +7,7 @@
 #include <QCheckBox>
 #include <QEvent>
 #include <pxs/CurveLane.h>
+#include <pxs/FlowLayout.h>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QInputDialog>
@@ -56,10 +57,11 @@ public:
         showOutput();
         m_filling = false;
         TrackRow::fill();
-        // The lane is as high as the track's settings on its left, and never lower than pxs's own minimum lane
+        // Every track has the same small, fixed height: the lane does not grow with the settings on its left
+        constexpr int kTrackHeight = 48;
         for (auto *lane : findChildren<pxs::curveview::CurveLane *>()) {
-            lane->setSizePolicy(lane->sizePolicy().horizontalPolicy(), QSizePolicy::Ignored);
-            lane->setMinimumHeight(70);
+            lane->setSizePolicy(lane->sizePolicy().horizontalPolicy(), QSizePolicy::Fixed);
+            lane->setFixedHeight(kTrackHeight);
         }
     }
 
