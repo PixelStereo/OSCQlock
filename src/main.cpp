@@ -475,23 +475,6 @@ int main(int argc, char **argv)
         // The controls: a header (the name, where it is reached, the devices), the tabs, what OSC brought
         auto *left = new QVBoxLayout;
         left->setSpacing(8);
-        auto *header = new QHBoxLayout;
-        auto *brand = new QLabel(QStringLiteral("OSC<span style='color:#ff8a3d'>Q</span>lock"));
-        brand->setObjectName(QStringLiteral("brand"));
-        brand->setStyleSheet(QStringLiteral("#brand { font-weight: 600; }"));
-        header->addWidget(brand);
-        const auto pill = [](const QString &text, const QString &tip) {
-            auto *l = new QLabel(text);
-            l->setToolTip(tip);
-            l->setTextInteractionFlags(Qt::TextSelectableByMouse);
-            l->setStyleSheet(QStringLiteral("QLabel { border: 1px solid #3a3d44; border-radius: 10px; padding: 2px 10px; color: #c8ccd4; }"));
-            return l;
-        };
-        header->addSpacing(12);
-        header->addWidget(pill(cli.value(name), QStringLiteral("The name it announces")));
-        header->addWidget(pill(QStringLiteral("OSCQuery  http://127.0.0.1:%1/").arg(service.httpPort()), QStringLiteral("Its namespace, over HTTP and WebSocket")));
-        header->addWidget(pill(QStringLiteral("OSC  udp %1").arg(service.oscPort()), QStringLiteral("What it takes over OSC")));
-        header->addStretch(1);
         // The show: its file, opened and saved (what is done is kept between launches anyway)
         auto *menus = new QMenuBar(&window);
         root->setMenuBar(menus);
@@ -507,8 +490,6 @@ int main(int argc, char **argv)
         auto *windowMenu = menus->addMenu(QStringLiteral("&Window"));
         auto *devicesAction = windowMenu->addAction(QStringLiteral("Device Manager"));
         devicesAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_K));
-        header->addSpacing(10);
-        left->addLayout(header);
 
         // Undo / redo: what is edited in the window (timelines, the sequence), Cmd/Ctrl+Z and Shift+Cmd/Ctrl+Z
         auto *undo = new QUndoStack(&window);
@@ -662,7 +643,7 @@ int main(int argc, char **argv)
         timelinesPage->filterPanel()->show(); // pxs creates it hidden: it is always the timelines' inspector here
         timelineInspection->setMinimumWidth(300);
         auto *editor = new QSplitter(Qt::Horizontal);
-        editor->addWidget(titled(QStringLiteral("Timelines"), timelinesPage));
+        editor->addWidget(timelinesPage);
         editor->addWidget(timelineInspection);
         editor->setSizes({1050, 400});
         left->addWidget(editor, 1);
