@@ -19,6 +19,9 @@ public:
     quint64 timelineId() const { return m_id; }
     Device *device() const { return m_device; }
     void deleteTrack(int index);
+    // A track chosen (a click in its row, the + Track button): the window shows its filters in the inspector
+    void onTrackChosen(std::function<void()> f) { m_trackChosen = std::move(f); }
+    void showSelection(); // the selected track's row stands out (cheap when nothing changed: the window calls it each step)
 
 protected:
     bool fetchPlayback(AnimationPlayback *a) const override;
@@ -29,11 +32,16 @@ protected:
     // The devices a track can drive (its Add Target menu, and the names of its targets)
     std::vector<std::pair<quint64, QString>> targetHolders() const override;
     pxs::timelineview::TrackRow *makeRow(int index) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     Device *m_device;
     quint64 m_id = 0;
     int m_observer = 0;
+    std::function<void()> m_trackChosen;
+    int m_shownSelected = -1;
+    const void *m_shownRows = nullptr; // the first row when it was shown (rows rebuilt: shown again)
+    size_t m_shownCount = 0;
 };
 
 class TimelinesPage : public QWidget
