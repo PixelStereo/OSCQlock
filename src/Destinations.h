@@ -31,7 +31,10 @@ public:
     auto params(quint64 id) const { return m_devices.params(id); }
     bool value(quint64 id, const QString &path, double *v) const { return m_devices.value(id, path, v); }
     const pxs::devices::Address *scaledAddress(quint64 id, const QString &path) const;
-    bool send(quint64 id, const QString &path, double v) { return m_devices.send(id, path, v); }
+    bool send(quint64 id, const QString &path, double v, bool always = false) { return m_devices.send(id, path, v, always); }
+    // An event track can fire at this address: any OSC or OSCQuery path (typed arguments), a declared DMX or MIDI address (a number)
+    bool acceptsEvent(quint64 id, const QString &path) const;
+    bool sendEvent(quint64 id, const QString &path, const std::vector<pxs::core::Value> &args) { return m_devices.sendEvent(id, path, args); }
 
     QJsonArray showJson() const;
     std::map<quint64, quint64> readShow(const QJsonArray &devices);
