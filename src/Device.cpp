@@ -587,10 +587,6 @@ public:
         if (!key.args.empty()) return m_d.m_destinations->sendEvent(holder, path, key.args);
         return m_d.m_destinations->send(holder, path, key.v, true); // a number too: sent each time the flag fires, even the same
     }
-    bool isEventTarget(quint64 holder, const QString &path) const override
-    {
-        return holder && m_d.m_destinations && m_d.m_destinations->acceptsEvent(holder, path);
-    }
     bool currentNumber(quint64 holder, const QString &path, double *value) const override { return m_d.animParamValue(holder, path, value); }
     bool currentColor(quint64 holder, const QString &path, std::array<double, 3> *rgb) const override
     {
