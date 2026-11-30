@@ -42,6 +42,8 @@ public:
     TimelinesPage(Device *device, QUndoStack *undo, QWidget *parent = nullptr);
     ~TimelinesPage() override;
     void setInspectorSink(std::function<void(quint64)> sink) { m_inspectorSink = std::move(sink); }
+    // The inspector's panel: the selected track's shared filters and targets, with a track picker
+    QWidget *filterPanel() const { return m_editor->filterPanel(); }
     void tick(); // a step of the device (the window calls it)
 
 private:
