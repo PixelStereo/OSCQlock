@@ -56,10 +56,10 @@ public:
         showOutput();
         m_filling = false;
         TrackRow::fill();
-        // The lane is as high as the track's settings on its left: it does not ask for more
+        // The lane is as high as the track's settings on its left, and never lower than pxs's own minimum lane
         for (auto *lane : findChildren<pxs::curveview::CurveLane *>()) {
             lane->setSizePolicy(lane->sizePolicy().horizontalPolicy(), QSizePolicy::Ignored);
-            lane->setMinimumHeight(48);
+            lane->setMinimumHeight(70);
         }
     }
 

@@ -503,10 +503,10 @@ int main(int argc, char **argv)
         saveAction->setShortcut(QKeySequence::Save);
         saveAsAction->setShortcut(QKeySequence::SaveAs);
         auto *editMenu = menus->addMenu(QStringLiteral("&Edit"));
-        // The Device Manager floats in a window of its own: Ctrl+D (Cmd+D on macOS)
+        // The Device Manager floats in a window of its own: Ctrl+K (Cmd+K on macOS)
         auto *windowMenu = menus->addMenu(QStringLiteral("&Window"));
         auto *devicesAction = windowMenu->addAction(QStringLiteral("Device Manager"));
-        devicesAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_D));
+        devicesAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_K));
         header->addSpacing(10);
         left->addLayout(header);
 
@@ -594,7 +594,6 @@ int main(int argc, char **argv)
         countDevices();
         QObject::connect(&destinations, &Destinations::changed, devicesWindow, countDevices);
         QObject::connect(devicesAction, &QAction::triggered, devicesWindow, [devicesWindow] { devicesWindow->openWindow(); });
-        auto *upper = new QSplitter(Qt::Horizontal);
         const auto titled = [](const QString &name, QWidget *content) {
             auto *pane = new QWidget;
             auto *layout = new QVBoxLayout(pane);
@@ -603,17 +602,28 @@ int main(int argc, char **argv)
             layout->addWidget(content, 1);
             return pane;
         };
+        // The sequence and the presets float in a window of their own (Window menu): sequence left, presets right, the inspector under both
+        auto *cueWindow = new QWidget(&window, Qt::Window);
+        cueWindow->setWindowTitle(QStringLiteral("Sequence && Presets"));
+        cueWindow->resize(1100, 760);
+        auto *cueLayout = new QVBoxLayout(cueWindow);
+        cueLayout->setContentsMargins(14, 10, 14, 10);
+        auto *upper = new QSplitter(Qt::Horizontal);
         upper->addWidget(titled(QStringLiteral("Sequence"), sequence));
         upper->addWidget(titled(QStringLiteral("Presets"), presetView));
-        upper->setSizes({550, 215});
-        auto *workspace = new QSplitter(Qt::Vertical);
-        workspace->addWidget(upper);
-        workspace->addWidget(titled(QStringLiteral("Timelines"), timelinesPage));
-        workspace->setSizes({440, 340});
+        upper->setSizes({550, 500});
+        auto *cueSplit = new QSplitter(Qt::Vertical);
+        cueSplit->addWidget(upper);
+        cueLayout->addWidget(cueSplit);
+        auto *cueAction = windowMenu->addAction(QStringLiteral("Sequence && Presets"));
+        QObject::connect(cueAction, &QAction::triggered, cueWindow, [cueWindow] {
+            cueWindow->show();
+            cueWindow->raise();
+            cueWindow->activateWindow();
+        });
+        // The inspector of the sequence and the presets (floating window): a step's details, or the selected preset
         auto *inspector = new QStackedWidget;
         inspector->addWidget(presetView->inspector());
-        // A timeline: its panel (the selected track's shared filters and targets), taken from the timelines
-        inspector->addWidget(timelinesPage->filterPanel());
         auto stepDetails = std::make_shared<QPointer<QWidget>>();
         const auto showDetails = [inspector, stepDetails](QWidget *details) {
             if (*stepDetails) {
@@ -628,24 +638,32 @@ int main(int argc, char **argv)
             device.tree().apply("/ui/tab", {Value("sequence")});
             showDetails(details);
         });
-        timelinesPage->setInspectorSink([&device, inspector, timelinesPage](quint64 id) {
+        timelinesPage->setInspectorSink([&device](quint64) {
             device.tree().apply("/ui/tab", {Value("timelines")});
-            if (!device.timeline(id)) return;
-            inspector->setCurrentWidget(timelinesPage->filterPanel());
         });
         QObject::connect(presetView, &pxs::presetview::PresetView::presetSelected, inspector,
                          [inspector, presetView, &device] {
                              device.tree().apply("/ui/tab", {Value("presets")});
                              inspector->setCurrentWidget(presetView->inspector());
                          });
-        auto *editor = new QSplitter(Qt::Horizontal);
-        editor->addWidget(workspace);
         auto *inspection = new QWidget;
         auto *inspectionLayout = new QVBoxLayout(inspection);
         inspectionLayout->addWidget(new QLabel(QStringLiteral("Inspector")));
         inspectionLayout->addWidget(inspector, 1);
-        editor->addWidget(inspection);
-        inspection->setMinimumWidth(365);
+        inspection->setMinimumHeight(180);
+        cueSplit->addWidget(inspection);
+        cueSplit->setSizes({480, 260});
+        cueLayout->addWidget(cueSplit, 1);
+        // The timelines, with their inspector beside them: the selected track's shared filters and targets
+        auto *timelineInspection = new QWidget;
+        auto *timelineLayout = new QVBoxLayout(timelineInspection);
+        timelineLayout->addWidget(new QLabel(QStringLiteral("Inspector")));
+        timelineLayout->addWidget(timelinesPage->filterPanel(), 1);
+        timelinesPage->filterPanel()->show(); // pxs creates it hidden: it is always the timelines' inspector here
+        timelineInspection->setMinimumWidth(300);
+        auto *editor = new QSplitter(Qt::Horizontal);
+        editor->addWidget(titled(QStringLiteral("Timelines"), timelinesPage));
+        editor->addWidget(timelineInspection);
         editor->setSizes({1050, 400});
         left->addWidget(editor, 1);
         auto *logToggle = new QPushButton(QStringLiteral("OSC Log"));
@@ -731,10 +749,11 @@ int main(int argc, char **argv)
         editMenu->addAction(undoAction);
         editMenu->addAction(redoAction);
 
-        window.resize(1480, 860);
-        const auto focusSection = [timelinesPage, sequence, presetView](const pxs::core::tree::Node &node, const auto &) {
+        window.resize(1600, 860);
+        const auto focusSection = [timelinesPage, sequence, presetView, cueWindow](const pxs::core::tree::Node &node, const auto &) {
             if (node.path() != "/ui/tab") return;
             const auto tab = node.get().front().text();
+            if (tab != "timelines" && !cueWindow->isVisible()) cueWindow->show(); // the sequence and the presets are in their own window
             QWidget *section = tab == "sequence" ? static_cast<QWidget *>(sequence)
                 : tab == "presets" ? static_cast<QWidget *>(presetView) : static_cast<QWidget *>(timelinesPage);
             if (auto *focused = QApplication::focusWidget(); focused && (focused == section || section->isAncestorOf(focused))) return;
@@ -749,8 +768,9 @@ int main(int argc, char **argv)
         if (devicesShot) devicesWindow->openWindow();
 
         if (cli.isSet(screenshot))
-            QTimer::singleShot(1500, &window, [&window, devicesWindow, devicesShot, file = cli.value(screenshot)] {
-                (devicesShot ? static_cast<QWidget *>(devicesWindow) : &window)->grab().save(file);
+            QTimer::singleShot(1500, &window, [&window, devicesWindow, cueWindow, devicesShot, file = cli.value(screenshot)] {
+                QWidget *shot = devicesShot ? static_cast<QWidget *>(devicesWindow) : cueWindow->isVisible() ? cueWindow : &window;
+                shot->grab().save(file);
                 QApplication::quit();
             });
     }
