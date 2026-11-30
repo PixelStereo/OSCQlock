@@ -57,12 +57,6 @@ public:
         showOutput();
         m_filling = false;
         TrackRow::fill();
-        // Every track has the same small, fixed height: the lane does not grow with the settings on its left
-        constexpr int kTrackHeight = 48;
-        for (auto *lane : findChildren<pxs::curveview::CurveLane *>()) {
-            lane->setSizePolicy(lane->sizePolicy().horizontalPolicy(), QSizePolicy::Fixed);
-            lane->setFixedHeight(kTrackHeight);
-        }
     }
 
     // The selected track: its settings are lit (an orange edge), the others plain
