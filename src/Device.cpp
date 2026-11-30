@@ -580,7 +580,7 @@ public:
         if (std::isfinite(y)) wrote = setNumber(holder, path + "/y", y) && wrote;
         return wrote;
     }
-    bool setEvent(quint64 holder, const QString &path, double value) override { return setNumber(holder, path, value); }
+    bool setEvent(quint64 holder, const QString &path, const pxs::core::timeline::Key &key) override { return setNumber(holder, path, key.v); }
     bool isEventTarget(quint64 holder, const QString &path) const override
     {
         return holder && m_d.m_destinations && m_d.m_destinations->scaledAddress(holder, path);
