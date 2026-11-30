@@ -18,7 +18,6 @@ public:
     void setTimeline(quint64 id); // the one shown
     quint64 timelineId() const { return m_id; }
     Device *device() const { return m_device; }
-    void deleteTrack(int index);
     // A track chosen (a click in its row, the + Track button): the window shows its filters in the inspector
     void onTrackChosen(std::function<void()> f) { m_trackChosen = std::move(f); }
     void showSelection(); // the selected track's row stands out (cheap when nothing changed: the window calls it each step)
