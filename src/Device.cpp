@@ -281,9 +281,7 @@ bool Device::removeTimeline(quint64 id)
     const auto it = std::find_if(m_timelines.begin(), m_timelines.end(), [id](const Timeline &t) { return t.anim.id == id; });
     if (it == m_timelines.end()) return false;
     m_tree.remove(base(*it));
-    const std::string prefix = ":" + std::to_string(id) + ":";
-    for (auto f = m_filters.begin(); f != m_filters.end();)
-        f = f->first.contains(QString::fromStdString(prefix)) ? m_filters.erase(f) : std::next(f);
+    m_player.clearHistory(0, id);
     m_timelines.erase(it);
     timelinesChanged();
     return true;
@@ -560,12 +558,55 @@ void Device::setTimeline(quint64 id, const Animation &edited, bool deferTrackTre
     save();
 }
 
+// The playback's answers (AnimPlayer writes through them): the devices of the network, their current values
+class Device::TimelineSink final : public AnimSink
+{
+public:
+    explicit TimelineSink(Device &device) : m_d(device) {}
+    bool setNumber(quint64 holder, const QString &path, double value) override
+    {
+        return holder && m_d.m_destinations && m_d.m_destinations->send(holder, path, value);
+    }
+    bool setColor(quint64 holder, const QString &path, const std::array<double, 3> &rgb) override
+    {
+        bool wrote = true;
+        for (int c = 0; c < 3; ++c) wrote = setNumber(holder, path + '/' + QChar("rgb"[c]), rgb[size_t(c)]) && wrote;
+        return wrote;
+    }
+    bool setPoint(quint64 holder, const QString &path, double x, double y) override
+    {
+        bool wrote = true;
+        if (std::isfinite(x)) wrote = setNumber(holder, path + "/x", x) && wrote;
+        if (std::isfinite(y)) wrote = setNumber(holder, path + "/y", y) && wrote;
+        return wrote;
+    }
+    bool setEvent(quint64 holder, const QString &path, double value) override { return setNumber(holder, path, value); }
+    bool isEventTarget(quint64 holder, const QString &path) const override
+    {
+        return holder && m_d.m_destinations && m_d.m_destinations->scaledAddress(holder, path);
+    }
+    bool currentNumber(quint64 holder, const QString &path, double *value) const override { return m_d.animParamValue(holder, path, value); }
+    bool currentColor(quint64 holder, const QString &path, std::array<double, 3> *rgb) const override
+    {
+        if (!holder || !m_d.m_destinations) return false;
+        for (int c = 0; c < 3; ++c)
+            if (!m_d.m_destinations->value(holder, path + '/' + QChar("rgb"[c]), &(*rgb)[size_t(c)])) return false;
+        return true;
+    }
+
+private:
+    Device &m_d;
+};
+
 void Device::control(quint64 id, AnimAction action, double time)
 {
     Timeline *t = find(id);
     if (!t) return;
     const Said before = said(*t);
-    t->anim.control(action, time);
+    TimelineSink sink(*this);
+    std::vector<double> values;
+    m_player.control(t->anim, action, time, t->anim.loop, t->anim.repeat, sink, &values);
+    publishValues(*t, values);
     tell(*t, before);
     save();
 }
@@ -619,37 +660,8 @@ bool Device::animParamValue(quint64 holder, const QString &path, double *value) 
 
 bool Device::animationFilterSignal(quint64 holder, quint64 timeline, const QString &path, double *input, std::vector<double> *stages) const
 {
-    const auto it = m_filters.find(QString::number(holder) + ":" + QString::number(timeline) + ":" + path);
-    if (it == m_filters.end() || !it->second.processor.level()) return false;
-    if (input) *input = *it->second.processor.level();
-    if (stages) *stages = it->second.processor.stageOutputs();
-    return true;
+    return m_player.signal(holder, timeline, path, input, stages);
 }
-
-// A track's value through its filters (pxs-core's, as NyxMap runs those of its timelines)
-double Device::filtered(const Timeline &t, size_t index, double raw, double dt)
-{
-    const AnimTrack &track = t.anim.tracks[index];
-    // The key the editor looks the trace up by: the track's layer, its timeline, and the filter state path of the track
-    return filterValue(t, QString::number(track.layer) + ":" + QString::number(t.anim.id) + ":" + track.filterStatePath(track.param, index), track.dataFilters, raw, dt);
-}
-
-double Device::filterValue(const Timeline &t, const QString &key, const QJsonArray &definition, double raw, double dt)
-{
-    if (definition.isEmpty() || !std::isfinite(raw)) return raw;
-    FilterState &state = m_filters[key];
-    const double played = t.anim.played();
-    if (played < state.played) state.processor.reset(); // it went back: the filters from scratch
-    state.played = played;
-    if (state.definition != definition) {
-        state.config.filters = Interaction::filtersFromJson(QJsonObject{{"filters", definition}});
-        state.definition = definition;
-    }
-    state.processor.input(state.config, raw);
-    return state.processor.step(state.config, dt).value_or(raw);
-}
-
-// ---- the cue list: NyxMap's sequencer, the Device its host
 
 void Device::buildSequence()
 {
@@ -882,7 +894,7 @@ bool Device::loadShow(const QJsonObject &show, QString *error)
     }
     for (const Timeline &t : m_timelines) m_tree.remove(base(t));
     m_timelines.clear();
-    m_filters.clear();
+    m_player.clear();
     m_sequencer.stopAll();
     readTimelines(show.value("timelines").toArray());
     if (m_timelines.empty()) addTimeline();
@@ -970,47 +982,34 @@ void Device::buildUi()
 
 // ---- timeline playback
 
+void Device::publishValues(Timeline &t, const std::vector<double> &values)
+{
+    if (t.trackOutputs.size() != t.anim.tracks.size()) buildTracks(t);
+    for (size_t i = 0; i < values.size() && i < t.values.size(); ++i) {
+        if (!std::isfinite(values[i]) || t.values[i] == values[i]) continue;
+        t.values[i] = values[i];
+        m_tree.changed(t.trackOutputs[i]);
+    }
+}
+
 void Device::tick()
 {
     const double dt = m_clock.restart() / 1000.0;
     m_up += dt;
     m_presetPlayback.advance(m_tree, dt);
     m_sequencer.advance(dt); // its waits, on this thread (fadesManual)
+    TimelineSink sink(*this);
     for (Timeline &t : m_timelines) {
         const std::string b = base(t);
-        if (t.anim.state == AnimState::Playing) {
+        if (t.anim.state == AnimState::Playing) { // a timeline not playing holds its values
             const Said before = said(t);
             const int pass = t.anim.pass();
-            const bool more = t.anim.advance(dt);
-            if (t.anim.pass() != pass) { // a new pass
-                m_tree.fire(b + "/signals/cycle");
-            }
-            if (!more) { // its passes are done: it stops where it ends, its last value held
-                t.anim.state = AnimState::Stopped;
-                m_tree.fire(b + "/signals/done");
-            }
+            std::vector<double> values;
+            const bool more = m_player.advance(t.anim, dt, sink, &values);
+            if (more && t.anim.pass() != pass) m_tree.fire(b + "/signals/cycle"); // a new pass
+            if (!more) m_tree.fire(b + "/signals/done"); // its passes are done: it stopped at its start, its last values held
             tell(t, before);
-        }
-        if (t.trackOutputs.size() != t.anim.tracks.size()) buildTracks(t);
-        const double position = t.anim.position(), played = t.anim.played();
-        for (size_t i = 0; i < t.anim.tracks.size(); ++i) {
-            const AnimTrack &track = t.anim.tracks[i];
-            if (!track.enabled || track.param.isEmpty() || track.event || track.color || track.isPoint()) continue;
-            const double v = filtered(t, i, track.valueAt(position, played), dt);
-            if (!std::isfinite(v)) continue;
-            if (t.values[i] != v) {
-                t.values[i] = v;
-                m_tree.changed(t.trackOutputs[i]);
-            }
-            // Every target of the track, each through its own filters: the first one, then the others that its Add Target gave it
-            const auto sendTo = [&](quint64 holder, const QString &path, const QJsonArray &filters) {
-                if (!holder || !m_destinations) return;
-                const double out = filters.isEmpty() ? v
-                    : filterValue(t, QString::number(track.layer) + ":" + QString::number(t.anim.id) + ":" + track.filterStatePath(track.targetFilterPath(holder, path), i), filters, v, dt);
-                if (std::isfinite(out)) m_destinations->send(holder, path, out);
-            };
-            sendTo(track.layer, track.param, track.targetFilters);
-            for (const auto &target : track.additionalTargets) sendTo(target.layer, target.param, target.filters);
+            publishValues(t, values);
         }
         m_tree.fire(b + "/signals/progress", {Value(t.anim.progress())});
         m_tree.fire(b + "/signals/seconds", {Value(t.anim.played())});

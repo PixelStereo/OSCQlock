@@ -12,6 +12,7 @@
 // A show (the timelines, the sequence, the devices made by hand) is saved in a file (show()/loadShow()) and kept between launches.
 #include <pxs/TimelineHost.h>
 #include <Interactions.h>
+#include <AnimPlayer.h>
 #include <pxs/Sequencer.h>
 #include <pxs/core/tree/preset.h>
 #include <pxs/core/tree/tree.h>
@@ -175,9 +176,9 @@ private:
     void buildShown();                // /timelines/shown: a choice of the timelines, made again when they change
     void timelinesChanged();
     void updateDeviceReferences();
-    double filtered(const Timeline &t, size_t index, double raw, double dt);
-    // A value through the filters of one target (the track's own, or one of its other targets), its state kept under `key`
-    double filterValue(const Timeline &t, const QString &key, const QJsonArray &definition, double raw, double dt);
+    // Each track's value now (the editor and the tree show it): the values the playback computed
+    void publishValues(Timeline &t, const std::vector<double> &values);
+    class TimelineSink;
     void tick();
     void sequenceChanged(); // the nodes of /sequence told, the settings
     QJsonArray timelinesJson(bool includeTransport = true) const;
@@ -192,13 +193,7 @@ private:
     State s;
     std::vector<Timeline> m_timelines;
     quint64 m_nextTimeline = 1;
-    struct FilterState {
-        InteractionProcessor processor;
-        Interaction config;
-        QJsonArray definition;
-        double played = 0;
-    };
-    std::map<QString, FilterState> m_filters; // "<holder>:<timeline>:<path>", as the editor asks for them
+    AnimPlayer m_player; // the timelines' playback, the one NyxMap has (pxs-qt)
     Destinations *m_destinations = nullptr;
     bool m_persistent = false;
     QTimer m_saveTimer;

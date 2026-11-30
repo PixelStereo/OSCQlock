@@ -318,6 +318,7 @@ int selfTest()
     appendTrackRemap(dimmerTrack, 0, 1, 0, 255);
     remapped.tracks = {dimmerTrack};
     device.setTimeline(remapped.id, remapped);
+    device.control(remapped.id, AnimAction::Play); // a timeline drives its outputs while it plays (as NyxMap's does)
     QEventLoop output;
     QTimer::singleShot(50, &output, &QEventLoop::quit);
     output.exec();
