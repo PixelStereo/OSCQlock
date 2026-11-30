@@ -630,7 +630,8 @@ bool Device::animationFilterSignal(quint64 holder, quint64 timeline, const QStri
 double Device::filtered(const Timeline &t, size_t index, double raw, double dt)
 {
     const AnimTrack &track = t.anim.tracks[index];
-    return filterValue(t, QString::number(track.layer) + ":" + QString::number(t.anim.id) + ":" + track.param, track.dataFilters, raw, dt);
+    // The key the editor looks the trace up by: the track's layer, its timeline, and the filter state path of the track
+    return filterValue(t, QString::number(track.layer) + ":" + QString::number(t.anim.id) + ":" + track.filterStatePath(track.param, index), track.dataFilters, raw, dt);
 }
 
 double Device::filterValue(const Timeline &t, const QString &key, const QJsonArray &definition, double raw, double dt)
@@ -1005,7 +1006,7 @@ void Device::tick()
             const auto sendTo = [&](quint64 holder, const QString &path, const QJsonArray &filters) {
                 if (!holder || !m_destinations) return;
                 const double out = filters.isEmpty() ? v
-                    : filterValue(t, QString::number(t.anim.id) + ":" + track.targetFilterPath(holder, path), filters, v, dt);
+                    : filterValue(t, QString::number(track.layer) + ":" + QString::number(t.anim.id) + ":" + track.filterStatePath(track.targetFilterPath(holder, path), i), filters, v, dt);
                 if (std::isfinite(out)) m_destinations->send(holder, path, out);
             };
             sendTo(track.layer, track.param, track.targetFilters);
