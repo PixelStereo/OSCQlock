@@ -44,19 +44,8 @@ public:
 
     void fill() override
     {
-        m_filling = true;
-        const AnimTrack &t = track();
-        m_on->setChecked(t.enabled);
-        m_trackName->setText(t.name);
-        Destinations *d = m_tl->device()->destinations();
-        const pxs::devices::Device *dest = d && t.layer ? d->find(t.layer) : nullptr;
-        QString where = t.layer == 0 ? QStringLiteral("OSCQlock") : dest ? QString::fromStdString(dest->name) : QStringLiteral("(a device not here)");
-        if (dest && !d->online(dest->id)) where += QStringLiteral(" (offline)");
-        m_target->setText(t.param.isEmpty() ? QStringLiteral("(choose what it drives)")
-                                            : QStringLiteral("%1  ›  %2").arg(where, t.layer == 0 ? QStringLiteral("Output") : t.param));
-        showOutput();
-        m_filling = false;
         TrackRow::fill();
+        showOutput();
     }
 
     // The selected track: its settings are lit (an orange edge), the others plain
@@ -70,42 +59,9 @@ public:
 protected:
     void buildHeader(QGridLayout *g) override
     {
-        m_on = new QCheckBox;
-        m_on->setToolTip(QStringLiteral("On: the track drives what it drives while the timeline plays"));
-        m_target = new QPushButton;
-        m_target->setObjectName(QStringLiteral("trackTarget"));
-        m_target->setToolTip(QStringLiteral("What the track drives: OSCQlock's own output, or a number of a device of the network (Devices…)"));
-        m_target->setMenu(new QMenu(m_target));
-        auto *del = new QPushButton(QStringLiteral("✕"));
-        del->setFixedWidth(26);
-        del->setToolTip(QStringLiteral("Delete the track"));
-        m_trackName = new QLineEdit;
-        m_trackName->setMaxLength(32);
-        m_trackName->setAccessibleName(QStringLiteral("Track name"));
-        g->addWidget(m_on, 0, 0);
-        g->addWidget(m_trackName, 0, 1, 1, 2);
-        g->addWidget(del, 0, 3);
-        g->addWidget(m_target, 1, 1, 1, 3);
         m_output = new QLabel;
         m_output->setWordWrap(true);
-        g->addWidget(m_output, 2, 1, 1, 3);
-        connect(m_trackName, &QLineEdit::editingFinished, this, [this] {
-            const auto name = m_trackName->text().simplified();
-            if (!name.isEmpty() && track().name != name) {
-                track().name = name;
-                changed(false);
-            }
-            m_trackName->setText(track().name);
-        });
-        connect(m_on, &QCheckBox::toggled, this, [this](bool on) {
-            if (m_filling) return;
-            track().enabled = on;
-            changed();
-        });
-        connect(del, &QPushButton::clicked, this, [this] {
-            QTimer::singleShot(0, m_tl, [tl = m_tl, i = m_i] { tl->deleteTrack(i); }); // not from inside this row
-        });
-        connect(m_target->menu(), &QMenu::aboutToShow, this, [this] { fillMenu(); });
+        g->addWidget(m_output, g->rowCount(), 1, 1, 3);
     }
 
 private:
@@ -154,40 +110,8 @@ private:
         m_output->setToolTip(QStringLiteral("Out shows the encoded value after the track's filters."));
     }
 
-    void fillMenu()
-    {
-        QMenu *menu = m_target->menu();
-        menu->clear();
-        const AnimTrack &t = track();
-        QAction *own = menu->addAction(QStringLiteral("OSCQlock  ›  Output (its own signal)"), this, [this] { select(0, QStringLiteral("output")); });
-        own->setCheckable(true);
-        own->setChecked(t.layer == 0 && t.param == QLatin1String("output"));
-        menu->addSeparator();
-        if (const auto *destinations = m_tl->device()->destinations())
-            pxs::devices::addDeviceTargets(menu->addMenu(QStringLiteral("Devices")), destinations->manager(), this,
-                [this](quint64 id, const ParamInfo &p) { select(id, p.path); }, t.layer, t.param);
-    }
-
-    void select(quint64 holder, const QString &path)
-    {
-        AnimTrack &t = track();
-        t.layer = holder;
-        t.param = path;
-        t.color = t.event = false;
-        t.axes.clear();
-        double v = 0.5;
-        m_host->animParamValue(holder, path, &v);
-        m_host->waveAround(holder, path, &t.center, &t.amplitude);
-        t.keys = {AnimKey{0, v, 3}};
-        fill();
-        changed();
-    }
-
     TimelineEditor *m_tl;
-    QCheckBox *m_on = nullptr;
-    QLineEdit *m_trackName = nullptr;
     QLabel *m_output = nullptr;
-    QPushButton *m_target = nullptr;
 };
 
 } // namespace
@@ -249,16 +173,6 @@ void TimelineEditor::setTimeline(quint64 id)
     forgetView();
     forgetParams();
     reload();
-}
-
-void TimelineEditor::deleteTrack(int index)
-{
-    if (index < 0 || index >= int(m_edit.tracks.size())) return;
-    m_edit.tracks.erase(m_edit.tracks.begin() + index);
-    if (index < int(m_laneViews.size())) m_laneViews.erase(m_laneViews.begin() + index);
-    commit(QStringLiteral("Delete Track"));
-    rebuildRows();
-    applyView();
 }
 
 bool TimelineEditor::fetchPlayback(AnimationPlayback *a) const

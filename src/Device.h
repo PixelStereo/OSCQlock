@@ -84,7 +84,6 @@ public:
     // TimelineHost: what a track drives. Holder 0 is OSCQlock's own output (its signal /timelines/<slug>/tracks/<n>/value), the others are
     // the devices of Destinations
     std::vector<ParamInfo> animatableParams(quint64 holder) const override;
-    std::vector<ParamInfo> eventParams(quint64 holder) const; // the addresses an event track can fire at, for a holder
     bool animParamValue(quint64 holder, const QString &path, double *value) const override;
     bool animationFilterSignal(quint64 holder, quint64 timeline, const QString &path, double *input, std::vector<double> *stages) const override;
 

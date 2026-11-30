@@ -652,13 +652,6 @@ std::vector<::ParamInfo> Device::animatableParams(quint64 holder) const
     return {p};
 }
 
-// An event track fires at a device's addresses: all its params (a declared address, or an OSCQuery node). Holder 0 (the output) has none.
-std::vector<::ParamInfo> Device::eventParams(quint64 holder) const
-{
-    if (!holder || !m_destinations) return {};
-    return m_destinations->params(holder);
-}
-
 bool Device::animParamValue(quint64 holder, const QString &path, double *value) const
 {
     if (holder) return m_destinations && m_destinations->value(holder, path, value);

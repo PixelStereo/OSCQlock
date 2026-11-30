@@ -39,14 +39,6 @@ const pxs::devices::Address *Destinations::scaledAddress(quint64 id, const QStri
     return device->address(path.toStdString());
 }
 
-bool Destinations::acceptsEvent(quint64 id, const QString &path) const
-{
-    const auto *device = find(id);
-    if (!device || path.isEmpty()) return false;
-    if (device->kind == Kind::Dmx || device->kind == Kind::Midi) return scaledAddress(id, path) != nullptr;
-    return device->kind == Kind::Osc || device->kind == Kind::OscQuery;
-}
-
 quint64 Destinations::addOsc(const QString &name, const QString &host, quint16 port)
 {
     // An OSC device is sent on an OSC output: the output is the host and the port, the device is patched on it
