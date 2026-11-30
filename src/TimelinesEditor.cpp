@@ -133,6 +133,7 @@ TimelineEditor::TimelineEditor(Device *device, QUndoStack *undo, QWidget *parent
     add->setAccessibleName(QStringLiteral("Add track"));
     add->setToolTip(QStringLiteral("Add a track to this timeline"));
     timelineTransportLayout()->addWidget(add);
+    addOverlayControls(); // the overlay and its track menu come after + Track
     connect(add, &QPushButton::clicked, this, [this] {
         if (!m_has) return;
         AnimTrack t;
