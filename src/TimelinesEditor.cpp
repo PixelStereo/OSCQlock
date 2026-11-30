@@ -5,6 +5,8 @@
 #include "Destinations.h"
 
 #include <QCheckBox>
+#include <QEvent>
+#include <pxs/CurveLane.h>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QInputDialog>
@@ -54,6 +56,19 @@ public:
         showOutput();
         m_filling = false;
         TrackRow::fill();
+        // The lane is as high as the track's settings on its left: it does not ask for more
+        for (auto *lane : findChildren<pxs::curveview::CurveLane *>()) {
+            lane->setSizePolicy(lane->sizePolicy().horizontalPolicy(), QSizePolicy::Ignored);
+            lane->setMinimumHeight(48);
+        }
+    }
+
+    // The selected track: its settings are lit (an orange edge), the others plain
+    void setSelected(bool on)
+    {
+        if (auto *head = findChild<QWidget *>(QStringLiteral("trackHead")))
+            head->setStyleSheet(on ? QStringLiteral("#trackHead { background:#33291f; border-left:3px solid #ff8a3d; border-right:1px solid #ff8a3d; }")
+                                   : QStringLiteral("#trackHead { background:#27272e; border-right:1px solid #62626e; }"));
     }
 
 protected:
@@ -211,6 +226,9 @@ TimelineEditor::TimelineEditor(Device *device, QUndoStack *undo, QWidget *parent
         commit(QStringLiteral("Add Track"));
         rebuildRows();
         applyView();
+        selectTrack(int(m_edit.tracks.size()) - 1); // the new track is the one edited
+        showSelection();
+        if (m_trackChosen) m_trackChosen();
     });
 
     // What OSC or the parameters change is shown at once; the playhead moves with the device's steps
@@ -295,6 +313,36 @@ QString TimelineEditor::trackLabel(const AnimTrack &track) const
 
 TrackRow *TimelineEditor::makeRow(int index) { return new TargetRow(this, index); }
 
+// A press in one of its tracks' rows: the base selects that track, then the inspector shows it
+bool TimelineEditor::eventFilter(QObject *watched, QEvent *event)
+{
+    const bool handled = AnimEditor::eventFilter(watched, event);
+    if (event->type() == QEvent::MouseButtonPress && watched->isWidgetType()) {
+        auto *widget = static_cast<QWidget *>(watched);
+        for (TrackRow *row : m_rows)
+            if (row == widget || row->isAncestorOf(widget)) {
+                QTimer::singleShot(0, this, [this] { // after the base's selection, queued the same way
+                    showSelection();
+                    if (m_trackChosen) m_trackChosen();
+                });
+                break;
+            }
+    }
+    return handled;
+}
+
+void TimelineEditor::showSelection()
+{
+    const int selected = selectedTrack();
+    const void *firstRow = m_rows.empty() ? nullptr : m_rows.front(); // a rebuild makes new rows
+    if (selected == m_shownSelected && firstRow == m_shownRows && m_rows.size() == m_shownCount) return;
+    m_shownSelected = selected;
+    m_shownRows = firstRow;
+    m_shownCount = m_rows.size();
+    for (size_t i = 0; i < m_rows.size(); ++i)
+        if (auto *row = dynamic_cast<TargetRow *>(m_rows[i])) row->setSelected(int(i) == selected);
+}
+
 // ---- the page: the sub-tabs and the editor
 
 namespace {
@@ -365,6 +413,9 @@ TimelinesPage::TimelinesPage(Device *device, QUndoStack *undo, QWidget *parent) 
 
     m_editor = new TimelineEditor(device, undo);
     outer->addWidget(m_editor, 1);
+    m_editor->onTrackChosen([this] {
+        if (m_inspectorSink && m_editor->timelineId()) m_inspectorSink(m_editor->timelineId());
+    });
 
     connect(add, &QToolButton::clicked, this, [this] {
         const quint64 id = m_device->addTimeline();
@@ -400,6 +451,7 @@ TimelinesPage::TimelinesPage(Device *device, QUndoStack *undo, QWidget *parent) 
 void TimelinesPage::tick()
 {
     m_editor->poll();
+    m_editor->showSelection();
     // What each timeline does, on its sub-tab: ▶ while it plays
     for (int i = 0; i < m_tabs->count(); ++i)
         if (const Device::Timeline *t = m_device->timeline(m_tabs->tabData(i).toULongLong())) {
