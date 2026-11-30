@@ -580,10 +580,16 @@ public:
         if (std::isfinite(y)) wrote = setNumber(holder, path + "/y", y) && wrote;
         return wrote;
     }
-    bool setEvent(quint64 holder, const QString &path, const pxs::core::timeline::Key &key) override { return setNumber(holder, path, key.v); }
+    // A flag fires once: its typed arguments go out as they are, or its number as a switch, a choice or a number takes it
+    bool setEvent(quint64 holder, const QString &path, const pxs::core::timeline::Key &key) override
+    {
+        if (!holder || !m_d.m_destinations) return false;
+        if (!key.args.empty()) return m_d.m_destinations->sendEvent(holder, path, key.args);
+        return m_d.m_destinations->send(holder, path, key.v, true); // a number too: sent each time the flag fires, even the same
+    }
     bool isEventTarget(quint64 holder, const QString &path) const override
     {
-        return holder && m_d.m_destinations && m_d.m_destinations->scaledAddress(holder, path);
+        return holder && m_d.m_destinations && m_d.m_destinations->acceptsEvent(holder, path);
     }
     bool currentNumber(quint64 holder, const QString &path, double *value) const override { return m_d.animParamValue(holder, path, value); }
     bool currentColor(quint64 holder, const QString &path, std::array<double, 3> *rgb) const override
@@ -648,6 +654,13 @@ std::vector<::ParamInfo> Device::animatableParams(quint64 holder) const
     p.hi = 2;
     p.animatable = true;
     return {p};
+}
+
+// An event track fires at a device's addresses: all its params (a declared address, or an OSCQuery node). Holder 0 (the output) has none.
+std::vector<::ParamInfo> Device::eventParams(quint64 holder) const
+{
+    if (!holder || !m_destinations) return {};
+    return m_destinations->params(holder);
 }
 
 bool Device::animParamValue(quint64 holder, const QString &path, double *value) const
