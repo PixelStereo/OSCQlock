@@ -9,10 +9,15 @@
 //                the step GO plays next, how many steps
 //   /ui          the window's own state: its tab (and the actions that move it)
 //
+// A track drives its destination through its filters, and its value is at its own address (/timelines/<slug>/tracks/<slug>/output).
+// What a track drives beyond that, shared filters and several targets, is an interaction (pxs-core's, through pxs-qt's InteractionRunner)
+// whose Internal source is that address: holder 0 is OSCQlock's own tree, the other holders are the devices of Destinations.
+//
 // A show (the timelines, the sequence, the devices made by hand) is saved in a file (show()/loadShow()) and kept between launches.
 #include <pxs/TimelineHost.h>
 #include <Interactions.h>
 #include <AnimPlayer.h>
+#include <pxs/InteractionRunner.h>
 #include <pxs/Sequencer.h>
 #include <pxs/core/tree/preset.h>
 #include <pxs/core/tree/tree.h>
@@ -33,6 +38,7 @@
 #include <algorithm>
 #include <functional>
 #include <map>
+#include <memory>
 
 class Destinations;
 
@@ -132,6 +138,12 @@ public:
     bool modified() const;
     void setSaved(); // what it holds now is what is saved
 
+    // ---- the interactions: a track's address (or any value of the tree) to targets, through shared filters and the graph. Stepped each
+    // frame after the timelines. An edit of the list or of the graph is said with interactionsEdited() (saved, the show modified)
+    InteractionRunner &interactions() { return *m_interactions; }
+    const InteractionRunner &interactions() const { return *m_interactions; }
+    void interactionsEdited();
+
     pxs::core::tree::Tree &tree() { return m_tree; }
     // The top-level nodes that are tabs, in order (the signals are in a drawer of their own, not in a tab)
     const std::vector<std::string> &tabs() const { return m_tabs; }
@@ -194,6 +206,11 @@ private:
     std::vector<Timeline> m_timelines;
     quint64 m_nextTimeline = 1;
     AnimPlayer m_player; // the timelines' playback, the one NyxMap has (pxs-qt)
+    class InteractionsHost;
+    std::unique_ptr<InteractionsHost> m_interactionHost;
+    std::unique_ptr<InteractionRunner> m_interactions;
+    QJsonObject interactionsJson() const; // the show's "interactions", "interaction_groups", "interaction_graph"
+    bool readInteractions(const QJsonObject &show, QString *error);
     Destinations *m_destinations = nullptr;
     bool m_persistent = false;
     QTimer m_saveTimer;

@@ -6,6 +6,8 @@
 
 #include "Destinations.h"
 
+#include <pxs/Convert.h>
+
 #include <QDateTime>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -98,9 +100,102 @@ void Device::said(const std::string &path, const ValueList &args)
     m_tree.fire("/timelines/last-action", {Value(text)});
 }
 
+// ---- the interactions' host: what is at an address, and how a value is written there. Holder 0 is OSCQlock's own tree (a path with or
+// without its first slash: "timelines/timeline/tracks/dimmer/output"), the others the devices of Destinations
+
+class Device::InteractionsHost final : public InteractionHost
+{
+public:
+    explicit InteractionsHost(Device &device) : m_d(device) {}
+
+    bool parameterInfo(quint64 holder, const QString &path, ::ParamInfo *info) const override
+    {
+        if (!holder) {
+            const auto *p = own(path);
+            if (!p) return false;
+            *info = ::ParamInfo::fromCore(p->info());
+            return true;
+        }
+        if (!m_d.m_destinations) return false;
+        for (const ::ParamInfo &p : m_d.m_destinations->params(holder))
+            if (p.path == path) {
+                *info = p;
+                return true;
+            }
+        return false;
+    }
+    bool readNumber(quint64 holder, const QString &path, double *value) const override
+    {
+        if (!holder) {
+            const auto *p = own(path);
+            if (!p || !(p->info().access & pxs::core::tree::ParamInfo::Read)) return false;
+            const double v = p->asNumber();
+            if (!std::isfinite(v)) return false;
+            *value = v;
+            return true;
+        }
+        return m_d.m_destinations && m_d.m_destinations->value(holder, path, value);
+    }
+    bool writeValue(quint64 holder, const QString &path, const QVariant &value) override
+    {
+        if (!holder) {
+            auto *p = own(path);
+            return p && p->setValue(pxs::convert::toValue(value));
+        }
+        if (!m_d.m_destinations) return false;
+        if (!value.isValid()) return m_d.m_destinations->sendEvent(holder, path, {}); // an action
+        double number = 0;
+        if (value.typeId() == QMetaType::QString) { // a choice: its index among the keys the device declares
+            ::ParamInfo info;
+            if (!parameterInfo(holder, path, &info)) return false;
+            const int index = info.choices.indexOf(value.toString());
+            if (index < 0) return false;
+            number = index;
+        } else {
+            number = value.toDouble();
+        }
+        return m_d.m_destinations->send(holder, path, number);
+    }
+
+private:
+    pxs::core::tree::Parameter *own(const QString &path) const
+    {
+        const std::string p = path.startsWith(QLatin1Char('/')) ? path.toStdString() : '/' + path.toStdString();
+        const pxs::core::tree::Node *n = m_d.m_tree.find(p);
+        return n ? n->parameter() : nullptr;
+    }
+    Device &m_d;
+};
+
+QJsonObject Device::interactionsJson() const
+{
+    return QJsonDocument::fromJson(m_interactions->toJson()).object();
+}
+
+// The show's interactions, all or nothing: a show whose interactions are not right is refused before anything of it is taken
+bool Device::readInteractions(const QJsonObject &show, QString *error)
+{
+    QJsonObject document;
+    for (const char *key : {"interactions", "interaction_groups", "interaction_graph"})
+        if (show.contains(QLatin1String(key))) document[QLatin1String(key)] = show.value(QLatin1String(key));
+    QString why;
+    if (m_interactions->load(QJsonDocument(document).toJson(QJsonDocument::Compact), &why)) return true;
+    if (error) *error = QStringLiteral("its interactions: ") + why;
+    return false;
+}
+
+void Device::interactionsEdited()
+{
+    m_stale = true;
+    save();
+}
+
+
 Device::Device(QObject *parent, bool persistent) : QObject(parent), m_persistent(persistent), m_sequencer(*this, m_lock, this)
 {
     m_tabs = {"timelines", "sequence", "presets"};
+    m_interactionHost = std::make_unique<InteractionsHost>(*this);
+    m_interactions = std::make_unique<InteractionRunner>(*m_interactionHost);
     if (m_persistent) {
         m_saveTimer.setSingleShot(true);
         m_saveTimer.setInterval(400);
@@ -816,8 +911,11 @@ QJsonArray Device::presetsJson() const
 
 QJsonObject Device::show() const
 {
-    return QJsonObject{{"timelines", timelinesJson()}, {"sequences", m_sequencer.toJson()}, {"sequence", m_sequencer.current()},
-                       {"shown", QString::fromStdString(s.shown)}, {"presets", presetsJson()}};
+    QJsonObject o{{"timelines", timelinesJson()}, {"sequences", m_sequencer.toJson()}, {"sequence", m_sequencer.current()},
+                  {"shown", QString::fromStdString(s.shown)}, {"presets", presetsJson()}};
+    const QJsonObject interactions = interactionsJson();
+    for (auto it = interactions.begin(); it != interactions.end(); ++it) o.insert(it.key(), it.value());
+    return o;
 }
 
 void Device::setPresets(const std::vector<pxs::core::tree::Preset> &presets)
@@ -894,6 +992,7 @@ bool Device::loadShow(const QJsonObject &show, QString *error)
         if (error) *error = QStringLiteral("no timelines in it");
         return false;
     }
+    if (!readInteractions(show, error)) return false;
     for (const Timeline &t : m_timelines) m_tree.remove(base(t));
     m_timelines.clear();
     m_player.clear();
@@ -917,6 +1016,7 @@ QByteArray Device::snapshot() const
     return QJsonDocument(QJsonObject{{"timelines", timelinesJson(false)},
                                      {"sequences", m_sequencer.toJson()},
                                      {"presets", presetsJson()},
+                                     {"interactions", interactionsJson()},
                                      {"devices", m_destinations ? m_destinations->showJson() : QJsonArray()}})
         .toJson(QJsonDocument::Compact);
 }
@@ -951,6 +1051,7 @@ void Device::writeSettings()
     settings.setValue(QStringLiteral("sequences"), QJsonDocument(m_sequencer.toJson()).toJson(QJsonDocument::Compact));
     settings.setValue(QStringLiteral("presets"), QJsonDocument(presetsJson()).toJson(QJsonDocument::Compact));
     settings.setValue(QStringLiteral("shown"), QString::fromStdString(s.shown));
+    settings.setValue(QStringLiteral("interactions"), m_interactions->toJson());
 }
 
 void Device::load()
@@ -962,6 +1063,7 @@ void Device::load()
     readPresets(QJsonDocument::fromJson(settings.value(QStringLiteral("presets")).toByteArray()).array());
     readSequence(kept);
     s.shown = settings.value(QStringLiteral("shown")).toString().toStdString();
+    m_interactions->load(settings.value(QStringLiteral("interactions")).toByteArray()); // none, or not right: none
 }
 
 // ---- /ui: the window's own state
@@ -1016,6 +1118,7 @@ void Device::tick()
         m_tree.fire(b + "/signals/progress", {Value(t.anim.progress())});
         m_tree.fire(b + "/signals/seconds", {Value(t.anim.played())});
     }
+    m_interactions->step(dt); // after the timelines: what their tracks published this frame goes on in this frame
     if (m_ticked) m_ticked();
 }
 

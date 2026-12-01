@@ -135,7 +135,7 @@ int selfTest()
     InteractionStage half = InteractionStage::made(InteractionFilter::Math);
     half.op = MathOp::Multiply;
     half.a = 0.5;
-    level.dataFilters = QJsonArray{half.toJson()};
+    level.filters = {half};
     sending.tracks.push_back(level);
     device.setTimeline(first, sending);
     double received = -1;
@@ -157,6 +157,70 @@ int selfTest()
     }
     const bool sent = std::abs(received - 0.4) < 1e-4 && device.tree().find("/timelines/timeline/tracks/level/output");
     if (!sent) std::fprintf(stderr, "OSCQlock: a track did not reach its OSC device through its filter (received %g)\n", received);
+
+    // A track with no destination drives two OSC addresses through an interaction that reads its address: its shared filter (× 2), then
+    // the graph's two destinations, the second with a filter of its own (× 3). A value of 0.25 arrives as 0.5 at /a and 1.5 at /b
+    destinations.setAddresses(osc, {OscAddress{QStringLiteral("/level"), QStringLiteral("f"), 0, 1}, OscAddress{QStringLiteral("/a"), QStringLiteral("f"), 0, 10},
+                                     OscAddress{QStringLiteral("/b"), QStringLiteral("f"), 0, 10}});
+    Animation fanning = device.timeline(first)->anim;
+    AnimTrack fan;
+    fan.name = QStringLiteral("Fan");
+    fan.keys = {AnimKey{0, 0.25, 0}};
+    fanning.tracks.push_back(fan);
+    device.setTimeline(first, fanning);
+    const std::string fanAddress = "timelines/timeline/tracks/" + device.timeline(first)->anim.tracks.back().slug + "/output";
+    Interaction linked = Interaction::made(InteractionSource::Internal);
+    linked.sourceParam = QString::fromStdString(fanAddress);
+    InteractionStage twice = InteractionStage::made(InteractionFilter::Math);
+    twice.op = MathOp::Multiply;
+    twice.a = 2;
+    linked.sharedFilters = {twice};
+    const quint64 linkId = device.interactions().addInteraction(linked);
+    InteractionGraph fanOut;
+    InteractionGraph::Node fanSource{1, InteractionGraph::Kind::Source, {}};
+    fanSource.mapping = linkId;
+    fanSource.settings.source = InteractionSource::Internal;
+    fanSource.settings.sourceParam = QStringLiteral("shared");
+    Interaction toA, toB;
+    toA.layer = toB.layer = osc;
+    toA.param = QStringLiteral("/a");
+    toB.param = QStringLiteral("/b");
+    InteractionStage thrice = twice;
+    thrice.a = 3;
+    toB.filters = {thrice};
+    fanOut.nodes = {fanSource, {2, InteractionGraph::Kind::Destination, toA}, {3, InteractionGraph::Kind::Destination, toB}};
+    fanOut.connect(1, 2);
+    fanOut.connect(1, 3);
+    QString graphError;
+    const bool wired = device.interactions().setGraph(fanOut, &graphError);
+    device.interactionsEdited();
+    double atA = -1, atB = -1;
+    {
+        QEventLoop wait;
+        QObject::disconnect(&receiver, nullptr, nullptr, nullptr);
+        QObject::connect(&receiver, &QUdpSocket::readyRead, &wait, [&] {
+            while (receiver.hasPendingDatagrams()) {
+                QByteArray packet(int(receiver.pendingDatagramSize()), 0);
+                receiver.readDatagram(packet.data(), packet.size());
+                std::vector<::osc::Message> messages;
+                if (::osc::decode(packet, messages))
+                    for (const auto &m : messages) {
+                        if (m.address == QLatin1String("/a") && !m.args.isEmpty()) atA = m.args.front().toDouble();
+                        if (m.address == QLatin1String("/b") && !m.args.isEmpty()) atB = m.args.front().toDouble();
+                    }
+            }
+            if (atA >= 0 && atB >= 0) wait.quit();
+        });
+        QTimer::singleShot(3000, &wait, &QEventLoop::quit);
+        wait.exec();
+    }
+    const QJsonObject savedShow = device.show();
+    const bool fanned = wired && std::abs(atA - 0.5) < 1e-4 && std::abs(atB - 1.5) < 1e-4 &&
+                        savedShow.value("interactions").toArray().size() == 1 &&
+                        savedShow.value("interaction_graph").toObject().value("nodes").toArray().size() == 3;
+    if (!fanned)
+        std::fprintf(stderr, "OSCQlock: a track's address did not reach two devices through an interaction (/a %g, /b %g, graph %s)\n", atA, atB,
+                     qPrintable(graphError));
 
     // A track that drives an OSCQuery device: OSCQlock itself, added by its address (its namespace read, then written over OSC). A number
     // and a switch of its own tree take what the tracks say: the speed of the second timeline, and its play
@@ -315,7 +379,7 @@ int selfTest()
     dimmerTrack.param = QStringLiteral("/dimmer");
     dimmerTrack.unitCurve = true;
     dimmerTrack.keys = {AnimKey{0, 1}};
-    appendTrackRemap(dimmerTrack, 0, 1, 0, 255);
+    dimmerTrack.filters = {InteractionStage::remap(0, 1, 0, 255)};
     remapped.tracks = {dimmerTrack};
     device.setTimeline(remapped.id, remapped);
     device.control(remapped.id, AnimAction::Play); // a timeline drives its outputs while it plays (as NyxMap's does)
@@ -337,9 +401,7 @@ int selfTest()
     auto editedTrack = device.timeline(remapped.id)->anim;
     editedTrack.tracks.front().name = QStringLiteral("House lights");
     editedTrack.tracks.front().keys.front().v = 0.25;
-    QJsonObject filter = editedTrack.tracks.front().dataFilters.first().toObject();
-    filter["d"] = 200.0;
-    editedTrack.tracks.front().dataFilters[0] = filter;
+    editedTrack.tracks.front().filters.front().d = 200.0;
     device.setTimeline(remapped.id, editedTrack);
     device.control(remapped.id, AnimAction::Stop);
     const bool restored = !device.tree().find("/devices")
@@ -347,7 +409,7 @@ int selfTest()
         && device.applyPreset(0)
         && device.timeline(remapped.id)->anim.tracks.front().name == QStringLiteral("House lights")
         && device.timeline(remapped.id)->anim.tracks.front().keys.front().v == 0.25
-        && device.timeline(remapped.id)->anim.tracks.front().dataFilters == dimmerTrack.dataFilters
+        && device.timeline(remapped.id)->anim.tracks.front().filters == dimmerTrack.filters
         && device.timeline(remapped.id)->anim.state == AnimState::Playing
         && device.timeline(remapped.id)->anim.clock == 0.375;
     if (!restored) std::fprintf(stderr, "OSCQlock: scoped timeline preset recall failed\n");
@@ -391,7 +453,7 @@ int selfTest()
     if (!retained) std::fprintf(stderr, "OSCQlock: OSCQuery device retention did not follow the timeline and preset references\n");
 
     device.tree().removeObserver(watching);
-    feedback = feedback && transportOk && made && sent && queried && cued && shown && undone && timed && scaled && restored && retained;
+    feedback = feedback && transportOk && made && sent && fanned && queried && cued && shown && undone && timed && scaled && restored && retained;
 
     const auto *tab = device.tree().find("/ui/tab");
     const bool named = tab && device.tree().apply("/ui/tab", {Value("timelines")}) == 1
